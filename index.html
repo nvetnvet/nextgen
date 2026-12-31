@@ -2,98 +2,296 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>next gen</title>
-<meta name="claude:search" content="A demo of a live music stream hangout for friends. Play a sample beat with a moving visualizer, chat, send thanks, and see a set schedule. Dark indigo and peach design.">
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,800&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#17163a;--panel:#232155;--ink:#f3efff;--dim:#aaa5d6;--hot:#ffb38a;--cool:#8fd8ff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
-html{scroll-padding-top:env(safe-area-inset-top,0px)}
-*{box-sizing:border-box;margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.45 'Bricolage Grotesque',system-ui,sans-serif}
-main{max-width:980px;margin:auto;padding:16px}
-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px}
-h1{font-size:2.6rem;font-weight:800;letter-spacing:-.04em;line-height:1}
-h2{font-size:1.15rem;margin-bottom:8px}
-nav{display:flex;gap:4px;flex-wrap:wrap}
-button,input{font:inherit;color:var(--ink);border-radius:8px;border:1px solid #4a478a;background:transparent;padding:8px 12px}
-button{cursor:pointer}
-button:focus-visible,input:focus-visible{outline:2px solid var(--cool)}
-.main,.on{background:var(--hot);color:#241238;border-color:var(--hot)}
-.grid{display:grid;gap:16px;margin-top:16px}
-@media(min-width:760px){.grid{grid-template-columns:2fr 1fr}}
-canvas{width:100%;aspect-ratio:16/9;background:#0e0d28;border-radius:14px;display:block}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
-.dim{color:var(--dim)}
-section{background:var(--panel);border-radius:14px;padding:14px}
-#log{height:240px;overflow-y:auto;overflow-wrap:anywhere}
-#log b{color:var(--cool);margin-right:6px}
-form{display:flex;gap:8px;margin-top:8px}
-form input{flex:1;min-width:0}
-.view[hidden]{display:none}
-li{list-style:none;display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid #3a3774}
-ul{padding:0}
+:root{--page:#b3c7e6;--box:#fff;--text:#000;--link:#003399;--bar:#003399;--sub:#6699cc;--hot:#ffcc99;--hottext:#993300;--line:#6699cc;color-scheme:light}
+:root[data-theme=dark]{--page:#05061a;--box:#111433;--text:#e6e9ff;--link:#8fc3ff;--bar:#1b2a7a;--sub:#33488f;--hot:#4a2a12;--hottext:#ffb36b;--line:#4a63b8;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:13px Verdana,Arial,sans-serif}
+header{background:var(--bar);color:#fff;padding:10px}
+.wrap{max-width:860px;margin:auto}
+header .wrap{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+h1{margin:0 auto 0 0;font:bold 28px Arial,sans-serif;letter-spacing:-1px}
+h1 small{font:11px Verdana,sans-serif;letter-spacing:0;margin-left:6px}
+nav{background:var(--sub);padding:5px 10px;color:#fff}
+nav a{color:#fff;font-weight:bold;margin-right:14px}
+main{display:grid;grid-template-columns:260px 1fr;gap:10px;padding:10px;align-items:start}
+@media(max-width:640px){main{grid-template-columns:1fr}}
+.box{background:var(--box);border:1px solid var(--line);margin-bottom:10px;min-width:0}
+.box h2{margin:0;padding:4px 8px;font-size:13px;background:var(--hot);color:var(--hottext)}
+.in{padding:8px;overflow-wrap:anywhere}
+input,textarea,button{font:inherit;color:var(--text);background:var(--box);border:2px inset var(--line);padding:5px;max-width:100%}
+input,textarea{width:100%;margin:2px 0 7px}
+input[type=color]{height:32px;padding:1px}
+button{border-style:outset;cursor:pointer;font-weight:bold}
+a{color:var(--link);cursor:pointer;text-decoration:underline}
+a:focus-visible,button:focus-visible{outline:2px dashed #ff9933}
+.pic{width:72px;height:72px;object-fit:cover;border:1px solid var(--line);background:var(--sub);color:#fff;display:flex;align-items:center;justify-content:center;font:bold 30px Arial;flex:none}
+.row{display:flex;gap:8px;align-items:flex-start}
+audio,iframe{width:100%;border:0;margin-top:8px}
+.msg{color:#d00000;font-weight:bold}
+.pre{white-space:pre-wrap}
+[hidden]{display:none!important}
+footer{text-align:center;padding:14px;font-size:11px}
 </style>
 </head>
 <body>
-<main>
-<header>
-<h1>next gen</h1>
-<nav>
-<button class="tab on" data-v="live">Live</button>
-<button class="tab" data-v="book">Book a set</button>
-<button class="tab" data-v="about">What is this?</button>
-</nav>
-</header>
-
-<div class="view" id="live">
-<div class="grid">
+<header><div class="wrap">
+  <h1>next gen<small>a place for friends’ music</small></h1>
+  <button id="themeBtn"></button>
+  <button id="outBtn" hidden>Sign out</button>
+</div></header>
+<nav><div class="wrap"><a id="home">Home</a><a id="mine" hidden>My Profile</a></div></nav>
+<main class="wrap">
+<aside>
+  <p class="box in" id="demo" hidden>Demo mode: nothing is saved. Paste your Firebase config into index.html to go live.</p>
+  <section class="box" id="authBox">
+    <h2>Member Login</h2>
+    <form class="in" id="authForm">
+      <label>Display name (new accounts)<input name="name" maxlength="30"></label>
+      <label>E-mail<input name="email" type="email" required></label>
+      <label>Password<input name="pass" type="password" minlength="6" required></label>
+      <button value="in">Log in</button> <button value="up">Sign up!</button>
+    </form>
+  </section>
+  <section class="box" id="profileBox" hidden><h2 id="profileHead"></h2><div class="in" id="profile"></div></section>
+  <section class="box" id="editBox" hidden>
+    <h2>Edit Profile</h2>
+    <form class="in" id="editForm">
+      <label>Display name<input name="name" maxlength="30" required></label>
+      <label>Mood<input name="mood" maxlength="60"></label>
+      <label>About me<textarea name="about" maxlength="500" rows="3"></textarea></label>
+      <label>Picture link (https)<input name="pic" type="url" maxlength="500"></label>
+      <label>Profile color<input name="color" type="color"></label>
+      <button>Save profile</button>
+    </form>
+  </section>
+</aside>
 <div>
-<canvas id="c" width="640" height="360" aria-label="Stream visuals"></canvas>
-<div class="row"><button class="main" id="play">Play sample beat</button><button id="thank">Say thanks (<span id="n">0</span>)</button></div>
-<div class="row"><strong>DJ Demo is on</strong><span class="dim">playing tunes, pull up and chat</span></div>
-</div>
-<section>
-<h2>Chat</h2>
-<div id="log" aria-live="polite"></div>
-<form id="f"><input id="name" placeholder="name" aria-label="Your name" style="flex:0 0 5.5em" maxlength="14"><input id="msg" placeholder="say something" aria-label="Message" maxlength="200"><button class="main">Send</button></form>
-</section>
-</div>
-</div>
-
-<div class="view" id="book" hidden>
-<div class="grid">
-<section><h2>This week’s sets</h2><ul id="slots"></ul></section>
-<section><h2>Go live</h2><p class="dim">In the real site, this starts your camera and sound.</p><div class="row"><button class="main" id="go">Go live (demo)</button></div></section>
-</div>
-</div>
-
-<div class="view" id="about" hidden>
-<div class="grid"><section><h2>A room for our friends</h2><p>Someone plays music, everyone else pulls up, listens and chats. Take a slot when it’s your turn.</p></section>
-<section><h2>Room rules</h2><p>Be kind. Play what you’re allowed to share. Keep private stuff private.</p></section></div>
+  <p class="msg" id="msg" role="alert"></p>
+  <section class="box" id="postBox" hidden>
+    <h2>Post a Track</h2>
+    <form class="in" id="postForm">
+      <label>Song title<input name="title" maxlength="80" required></label>
+      <label>Upload a song (up to 100 MB)<input name="file" type="file" accept="audio/*,.flac,.aif,.aiff,.m4a,.opus,.ogg,.amr,.wma"></label>
+      <label>Or paste a SoundCloud / audio link<input name="url" type="url" maxlength="500"></label>
+      <label>Say something<textarea name="desc" maxlength="300" rows="2"></textarea></label>
+      <button>Post track</button>
+    </form>
+  </section>
+  <section class="box"><h2 id="feedHead">The Feed</h2><p class="in" id="empty">No tracks yet. Be the first to post one!</p><div id="feed"></div></section>
 </div>
 </main>
-<script>
-const $=id=>document.getElementById(id);
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
-document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t===b));
-document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==b.dataset.v);});
-function say(who,text){const p=document.createElement('p'),b=document.createElement('b');b.textContent=who;p.append(b,text);$('log').append(p);$('log').scrollTop=1e6;}
-say('friend1','this one’s smooth');say('friend2','turn it up');
-$('f').onsubmit=e=>{e.preventDefault();const t=$('msg').value.trim();if(t){say($('name').value.trim()||'you',t);$('msg').value='';}};
-let n=0;$('thank').onclick=()=>{$('n').textContent=++n;say('♥','thanks sent to DJ Demo');};
-let ac,an,timer,step=0,on=false;
-function hit(f,len,vol,type){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=type;o.frequency.setValueAtTime(f,t);if(f===120)o.frequency.exponentialRampToValueAtTime(40,t+len);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g).connect(an);o.start(t);o.stop(t+len);}
-$('play').onclick=()=>{
-if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();an=ac.createAnalyser();an.fftSize=128;an.connect(ac.destination);}
-on=!on;$('play').textContent=on?'Pause':'Play sample beat';
-if(on){ac.resume();timer=setInterval(()=>{if(step%4===0)hit(120,.3,.6,'sine');if(step%2)hit(5000,.03,.03,'square');const notes=[220,262,330,392];hit(notes[(step>>2)%4],.2,.08,'triangle');step++;},125);}else clearInterval(timer);};
-const x=$('c').getContext('2d'),d=new Uint8Array(64);
-(function draw(){x.clearRect(0,0,640,360);if(on)an.getByteFrequencyData(d);else d.fill(0);
-for(let i=0;i<40;i++){const h=6+d[i]*1.1;x.fillStyle=i%2?'#ffb38a':'#8fd8ff';x.fillRect(i*16+2,180-h/2,10,h);}
-requestAnimationFrame(draw);})();
-['Friday 8 PM','Friday 10 PM','Saturday 9 PM'].forEach(s=>{const li=document.createElement('li'),sp=document.createElement('span'),b=document.createElement('button');sp.textContent=s;b.textContent='Take slot';b.onclick=()=>{const t=b.classList.toggle('on');b.textContent=t?'Yours':'Take slot';};li.append(sp,b);$('slots').append(li);});
-$('go').onclick=()=>{const t=$('go').classList.toggle('on');$('go').textContent=t?'End demo stream':'Go live (demo)';};
+<footer>next gen © 2026</footer>
+
+<script type="module">
+// 1) PASTE YOUR FIREBASE CONFIG HERE
+const firebaseConfig = {
+  apiKey: "PASTE_ME",
+  authDomain: "PASTE_ME",
+  projectId: "PASTE_ME",
+  appId: "PASTE_ME"
+};
+
+// 2) PASTE YOUR CLOUDINARY DETAILS HERE (for file uploads)
+const CLOUD_NAME = "jmvesr8g";
+const UPLOAD_PRESET = "nextgen";
+
+function upload(file){
+  if (file.size > 100e6) return Promise.reject(new Error('That file is over 100 MB.'));
+  if (CLOUD_NAME === 'PASTE_ME' || UPLOAD_PRESET === 'PASTE_ME') {
+    if (firebaseConfig.apiKey === 'PASTE_ME') return Promise.resolve(URL.createObjectURL(file)); // demo mode
+    return Promise.reject(new Error('File uploads aren’t set up yet.'));
+  }
+  return new Promise((ok, no) => {
+    const body = new FormData(), x = new XMLHttpRequest();
+    body.append('file', file);
+    body.append('upload_preset', UPLOAD_PRESET);
+    x.open('POST', `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/video/upload`); // audio goes in "video"
+    x.upload.onprogress = e => say('Uploading... ' + Math.round(e.loaded / e.total * 100) + '%');
+    x.onload = () => {
+      let r = {}; try { r = JSON.parse(x.responseText); } catch {}
+      if (x.status !== 200) return no(new Error(r.error?.message || 'Upload failed.'));
+      // formats most browsers can't play are served as mp3
+      const playable = /\.(mp3|wav|flac|m4a|aac|ogg|opus)$/i.test(r.secure_url);
+      ok(playable ? r.secure_url : r.secure_url.replace(/\.[^./]+$/, '.mp3'));
+    };
+    x.onerror = () => no(new Error('Upload failed. Check your connection.'));
+    x.send(body);
+  });
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const say = t => $('msg').textContent = t;
+const https = u => /^https:\/\//i.test(u || '');
+let me = null, view = null, users = {}, tracks = [], api;
+const cards = new Map();
+
+// theme
+function theme(t){
+  document.documentElement.dataset.theme = t;
+  $('themeBtn').textContent = t === 'dark' ? 'Light mode' : 'Dark mode';
+  try { localStorage.setItem('ng-theme', t); } catch {}
+}
+let saved; try { saved = localStorage.getItem('ng-theme'); } catch {}
+theme(saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+$('themeBtn').onclick = () => theme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+
+const user = id => users[id] || { name: 'new user' };
+const avatar = u => https(u.pic) ? el('img', { className: 'pic', src: u.pic, alt: '' }) : el('div', { className: 'pic', textContent: (u.name || '?')[0].toUpperCase() });
+
+function player(url){
+  let host = ''; try { host = new URL(url).hostname; } catch {}
+  if (['soundcloud.com','www.soundcloud.com','m.soundcloud.com'].includes(host))
+    return el('iframe', { height: 120, allow: 'autoplay', title: 'SoundCloud player', src: 'https://w.soundcloud.com/player/?visual=false&url=' + encodeURIComponent(url) });
+  return el('audio', { controls: true, preload: 'none', src: https(url) || url.startsWith('blob:') ? url : '' });
+}
+// only one direct-link song plays at a time
+document.addEventListener('play', e => document.querySelectorAll('audio').forEach(a => a !== e.target && a.pause()), true);
+
+function makeCard(t){
+  const top = el('div', { className: 'row' }), like = el('button'), del = el('button', { textContent: 'Delete' });
+  const node = el('article', { className: 'in' }, top,
+    el('b', { textContent: t.title }), el('div', { className: 'pre', textContent: t.desc }),
+    player(t.url), el('div', {}, like, ' ', del), el('hr'));
+  like.onclick = () => me ? run(api.like(t.id, !cards.get(t.id).t.likes.includes(me))) : say('Log in to give props.');
+  let armed = false;
+  del.onclick = () => { if (armed) return run(api.remove(t.id)); armed = true; del.textContent = 'Click again to delete'; };
+  return { node, top, like, del, t };
+}
+
+function render(){
+  // cards are reused and never moved, so music keeps playing through updates
+  const ids = new Set(tracks.map(t => t.id));
+  for (const [id, c] of cards) if (!ids.has(id)) { c.node.remove(); cards.delete(id); }
+  let next = null, shown = 0;
+  for (let i = tracks.length - 1; i >= 0; i--) {
+    const t = tracks[i];
+    let c = cards.get(t.id);
+    if (!c) { c = makeCard(t); cards.set(t.id, c); $('feed').insertBefore(c.node, next); }
+    next = c.node; c.t = t;
+    const u = user(t.uid);
+    c.top.replaceChildren(avatar(u), el('div', {},
+      el('a', { textContent: u.name, href: '#', onclick: e => { e.preventDefault(); go(t.uid); } }),
+      el('div', { textContent: new Date(t.created).toLocaleString() })));
+    c.like.textContent = (t.likes.includes(me) ? '★' : '☆') + ' Props (' + t.likes.length + ')';
+    c.del.hidden = t.uid !== me;
+    c.node.hidden = !!view && t.uid !== view;
+    if (!c.node.hidden) shown++;
+  }
+  $('empty').hidden = shown > 0;
+  $('authBox').hidden = !!me;
+  $('postBox').hidden = !me || (!!view && view !== me);
+  $('outBtn').hidden = $('mine').hidden = !me;
+  $('editBox').hidden = !me || view !== me;
+  $('profileBox').hidden = !view;
+  $('feedHead').textContent = view ? user(view).name + '’s Tracks' : 'The Feed';
+  if (view) {
+    const u = user(view);
+    $('profileHead').textContent = u.name;
+    $('profileHead').style.cssText = /^#[0-9a-f]{6}$/i.test(u.color) ? `background:${u.color};color:#fff;text-shadow:1px 1px 2px #000` : '';
+    $('profile').replaceChildren(avatar(u), el('p', {}, el('b', { textContent: 'Mood: ' }), u.mood || '♪'),
+      el('b', { textContent: 'About me:' }), el('div', { className: 'pre', textContent: u.about || 'Nothing here yet.' }));
+  }
+}
+
+function go(id){
+  view = id; say('');
+  if (id && id === me) {
+    const u = user(me), f = $('editForm').elements;
+    for (const k of ['name','mood','about','pic']) f[k].value = u[k] || '';
+    f.color.value = u.color || '#ff9933';
+  }
+  render(); scrollTo(0, 0);
+}
+const run = p => Promise.resolve(p).then(() => (say(''), true), e => (say(e.message.replace('Firebase: ', '')), false));
+
+$('home').onclick = () => go(null);
+$('mine').onclick = () => go(me);
+$('outBtn').onclick = () => run(api.signOut());
+const data = f => Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, k === 'pass' || typeof v !== 'string' ? v : v.trim()]));
+function onSubmit(id, fn){
+  $(id).onsubmit = async e => {
+    e.preventDefault();
+    const btns = e.target.querySelectorAll('button');
+    btns.forEach(b => b.disabled = true);
+    await run(fn(data(e.target), e));
+    btns.forEach(b => b.disabled = false);
+  };
+}
+onSubmit('authForm', async (d, e) => {
+  if (e.submitter?.value === 'up') {
+    if (!d.name) throw new Error('Pick a display name to sign up.');
+    await api.signUp(d.email, d.pass, d.name);
+  } else await api.signIn(d.email, d.pass);
+  $('authForm').reset();
+});
+onSubmit('postForm', async d => {
+  const file = d.file?.size ? d.file : null;
+  if (!d.title) throw new Error('Add a song title.');
+  if (!file && !https(d.url)) throw new Error('Choose a file or paste a link that starts with https://');
+  const btn = $('postForm').querySelector('button');
+  try {
+    if (file) { btn.textContent = 'Uploading…'; d.url = await upload(file); }
+    await api.post(d); $('postForm').reset();
+  } finally { btn.textContent = 'Post track'; }
+});
+onSubmit('editForm', async d => {
+  if (!d.name) throw new Error('Display name can’t be blank.');
+  if (d.pic && !https(d.pic)) throw new Error('Picture link must start with https://');
+  await api.saveProfile(d);
+});
+
+const onUser = id => { me = id; view = null; say(''); render(); };
+
+function demoApi(){
+  $('demo').hidden = false;
+  users = { tom: { name: 'Tom', mood: 'chillin', about: 'your first friend', color: '#003399' } };
+  tracks = [{ id: '1', uid: 'tom', title: 'demo song', desc: 'thanks for the add!', url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3', likes: [], created: Date.now() }];
+  const signUp = async (email, pass, name) => { users.you = { name }; onUser('you'); };
+  return {
+    signUp,
+    signIn: email => signUp(email, '', email.split('@')[0]),
+    signOut: () => onUser(null),
+    post: async d => { tracks.unshift({ ...d, id: String(Date.now()), uid: me, likes: [], created: Date.now() }); render(); },
+    like: async (id, on) => { const t = tracks.find(x => x.id === id); t.likes = on ? [...t.likes, me] : t.likes.filter(x => x !== me); render(); },
+    remove: async id => { tracks = tracks.filter(x => x.id !== id); render(); },
+    saveProfile: async d => { users[me] = d; render(); }
+  };
+}
+
+async function firebaseApi(){
+  const base = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-';
+  const [A, U, F] = await Promise.all(['app','auth','firestore'].map(n => import(base + n + '.js')));
+  const app = A.initializeApp(firebaseConfig), auth = U.getAuth(app), db = F.getFirestore(app);
+  const fail = e => say('Could not load: ' + e.message);
+  F.onSnapshot(F.collection(db, 'users'), s => {
+    users = Object.fromEntries(s.docs.map(d => [d.id, d.data()]));
+    render();
+  }, fail);
+  F.onSnapshot(F.query(F.collection(db, 'tracks'), F.orderBy('created', 'desc'), F.limit(50)), s => {
+    tracks = s.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return { ...x, id: d.id, created: x.created.toMillis() }; });
+    render();
+  }, fail);
+  U.onAuthStateChanged(auth, u => onUser(u ? u.uid : null));
+  const profile = d => F.setDoc(F.doc(db, 'users', auth.currentUser.uid), d);
+  return {
+    signUp: async (email, pass, name) => { await U.createUserWithEmailAndPassword(auth, email, pass); await profile({ name, mood: '', about: '', pic: '', color: '#ff9933' }); },
+    signIn: (email, pass) => U.signInWithEmailAndPassword(auth, email, pass),
+    signOut: () => U.signOut(auth),
+    post: d => F.addDoc(F.collection(db, 'tracks'), { title: d.title, url: d.url, desc: d.desc, uid: me, likes: [], created: F.serverTimestamp() }),
+    like: (id, on) => F.updateDoc(F.doc(db, 'tracks', id), { likes: on ? F.arrayUnion(me) : F.arrayRemove(me) }),
+    remove: id => F.deleteDoc(F.doc(db, 'tracks', id)),
+    saveProfile: ({ name, mood, about, pic, color }) => profile({ name, mood, about, pic, color })
+  };
+}
+
+try {
+  api = firebaseConfig.apiKey === 'PASTE_ME' ? demoApi() : await firebaseApi();
+  render();
+} catch (e) { say('Could not start: ' + e.message); }
 </script>
 </body>
 </html>
