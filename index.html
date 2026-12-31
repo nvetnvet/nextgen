@@ -38,6 +38,17 @@ audio,iframe{width:100%;border:0;margin-top:8px}
 .pre{white-space:pre-wrap}
 [hidden]{display:none!important}
 footer{text-align:center;padding:14px;font-size:11px}
+.player{border:2px outset var(--line);background:var(--box);margin:8px 0}
+.song{background:var(--bar);color:#fff;font:bold 13px Verdana,Arial,sans-serif;padding:6px 8px;border-bottom:2px solid #ff9933}
+.wave{display:flex;align-items:flex-end;gap:2px;height:48px;margin:6px;padding:4px;background:#000833;border:2px inset var(--line)}
+.wave i{flex:1;height:100%;background:linear-gradient(#ffcc99,#ff6600);transform-origin:bottom;transform:scaleY(.12);animation:eq .8s ease-in-out infinite alternate;animation-play-state:paused}
+.on .wave i{animation-play-state:running}
+@keyframes eq{from{transform:scaleY(.12)}to{transform:scaleY(1)}}
+@media(prefers-reduced-motion:reduce){.wave i{animation:none;transform:scaleY(.4)}}
+.controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 6px 6px}
+.controls input[type=range]{flex:1;min-width:100px;margin:0;padding:0;border:0;accent-color:#ff9933}
+.player iframe{margin:0;display:block}
+.cap{margin:0 0 8px}
 </style>
 </head>
 <body>
@@ -151,7 +162,35 @@ function player(url){
   let host = ''; try { host = new URL(url).hostname; } catch {}
   if (['soundcloud.com','www.soundcloud.com','m.soundcloud.com'].includes(host))
     return el('iframe', { height: 120, allow: 'autoplay', title: 'SoundCloud player', src: 'https://w.soundcloud.com/player/?visual=false&url=' + encodeURIComponent(url) });
-  return el('audio', { controls: true, preload: 'none', src: https(url) || url.startsWith('blob:') ? url : '' });
+  return retroPlayer(https(url) || url.startsWith('blob:') ? url : '');
+}
+const clock = s => Number.isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '0:00';
+function retroPlayer(src){
+  const audio = el('audio', { preload: 'none', src });
+  const wave = el('div', { className: 'wave', ariaHidden: 'true' });
+  for (let i = 0; i < 28; i++) {
+    const bar = el('i');
+    bar.style.animationDuration = (0.35 + (i * 7 % 11) / 20) + 's';
+    bar.style.animationDelay = -(i * 5 % 13) / 10 + 's';
+    wave.append(bar);
+  }
+  const btn = el('button', { type: 'button', textContent: '▶ Play' });
+  const seek = el('input', { type: 'range', min: 0, max: 100, value: 0, ariaLabel: 'Song position' });
+  const time = el('span', { textContent: '0:00' });
+  const box = el('div', {}, wave, el('div', { className: 'controls' }, btn, seek, time), audio);
+  const fail = () => time.textContent = 'Can’t play';
+  btn.onclick = () => audio.paused ? audio.play().catch(e => e.name !== 'AbortError' && fail()) : audio.pause();
+  seek.oninput = () => { if (audio.duration) audio.currentTime = seek.value / 100 * audio.duration; };
+  audio.onplay = () => btn.textContent = '❚❚ Pause';
+  audio.onplaying = () => box.classList.add('on');
+  audio.onwaiting = () => box.classList.remove('on');
+  audio.onpause = () => { btn.textContent = '▶ Play'; box.classList.remove('on'); };
+  audio.ontimeupdate = () => {
+    seek.value = audio.duration ? audio.currentTime / audio.duration * 100 : 0;
+    time.textContent = clock(audio.currentTime) + ' / ' + clock(audio.duration);
+  };
+  audio.onerror = fail;
+  return box;
 }
 // only one direct-link song plays at a time
 document.addEventListener('play', e => document.querySelectorAll('audio').forEach(a => a !== e.target && a.pause()), true);
@@ -159,8 +198,9 @@ document.addEventListener('play', e => document.querySelectorAll('audio').forEac
 function makeCard(t){
   const top = el('div', { className: 'row' }), like = el('button'), del = el('button', { textContent: 'Delete' });
   const node = el('article', { className: 'in' }, top,
-    el('b', { textContent: t.title }), el('div', { className: 'pre', textContent: t.desc }),
-    player(t.url), el('div', {}, like, ' ', del), el('hr'));
+    el('div', { className: 'player' }, el('div', { className: 'song', textContent: '♫ ' + t.title }), player(t.url)),
+    el('div', { className: 'pre cap', textContent: t.desc || '' }),
+    el('div', {}, like, ' ', del), el('hr'));
   like.onclick = () => me ? run(api.like(t.id, !cards.get(t.id).t.likes.includes(me))) : say('Log in to give props.');
   let armed = false;
   del.onclick = () => { if (armed) return run(api.remove(t.id)); armed = true; del.textContent = 'Confirm delete'; };
