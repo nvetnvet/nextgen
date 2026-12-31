@@ -16,15 +16,19 @@ h1{margin:0 auto 0 0;font:bold 28px Arial,sans-serif;letter-spacing:-1px}
 h1 small{font:11px Verdana,sans-serif;letter-spacing:0;margin-left:6px}
 nav{background:var(--sub);padding:5px 10px;color:#fff}
 nav a{color:#fff;font-weight:bold;margin-right:14px}
-main{display:grid;grid-template-columns:260px 1fr;gap:10px;padding:10px;align-items:start}
-@media(max-width:640px){main{grid-template-columns:1fr}}
+main{display:grid;grid-template-columns:1fr;gap:10px;padding:10px;align-items:start}
+main.two{grid-template-columns:260px 1fr}
+@media(max-width:640px){main.two{grid-template-columns:1fr}}
 .box{background:var(--box);border:1px solid var(--line);margin-bottom:10px;min-width:0}
 .box h2{margin:0;padding:4px 8px;font-size:13px;background:var(--hot);color:var(--hottext)}
 .in{padding:8px;overflow-wrap:anywhere}
 input,textarea,button{font:inherit;color:var(--text);background:var(--box);border:2px inset var(--line);padding:5px;max-width:100%}
 input,textarea{width:100%;margin:2px 0 7px}
 input[type=color]{height:32px;padding:1px}
-button{border-style:outset;cursor:pointer;font-weight:bold}
+button{width:140px;height:32px;padding:0;font:bold 12px/1 Verdana,Arial,sans-serif;white-space:nowrap;vertical-align:middle;background:var(--hot);color:var(--hottext);border:2px outset var(--line);cursor:pointer}
+button:active{border-style:inset}
+button:disabled{opacity:.6}
+.pick{margin:4px 0 9px}
 a{color:var(--link);cursor:pointer;text-decoration:underline}
 a:focus-visible,button:focus-visible{outline:2px dashed #ff9933}
 .pic{width:72px;height:72px;object-fit:cover;border:1px solid var(--line);background:var(--sub);color:#fff;display:flex;align-items:center;justify-content:center;font:bold 30px Arial;flex:none}
@@ -42,19 +46,11 @@ footer{text-align:center;padding:14px;font-size:11px}
   <button id="themeBtn"></button>
   <button id="outBtn" hidden>Sign out</button>
 </div></header>
-<nav><div class="wrap"><a id="home">Home</a><a id="mine" hidden>My Profile</a></div></nav>
+<nav><div class="wrap"><a href="#">Home</a><a href="#upload">Upload</a><a id="mine" hidden>My Profile</a><a id="loginLink" href="#login">Log in / Sign up</a></div></nav>
 <main class="wrap">
-<aside>
+<aside id="side" hidden>
   <p class="box in" id="demo" hidden>Demo mode: nothing is saved. Paste your Firebase config into index.html to go live.</p>
-  <section class="box" id="authBox">
-    <h2>Member Login</h2>
-    <form class="in" id="authForm">
-      <label>Display name (new accounts)<input name="name" maxlength="30"></label>
-      <label>E-mail<input name="email" type="email" required></label>
-      <label>Password<input name="pass" type="password" minlength="6" required></label>
-      <button value="in">Log in</button> <button value="up">Sign up!</button>
-    </form>
-  </section>
+  
   <section class="box" id="profileBox" hidden><h2 id="profileHead"></h2><div class="in" id="profile"></div></section>
   <section class="box" id="editBox" hidden>
     <h2>Edit Profile</h2>
@@ -70,17 +66,26 @@ footer{text-align:center;padding:14px;font-size:11px}
 </aside>
 <div>
   <p class="msg" id="msg" role="alert"></p>
+  <section class="box" id="authBox" hidden>
+    <h2>Member Login</h2>
+    <form class="in" id="authForm">
+      <label>Display name (new accounts)<input name="name" maxlength="30"></label>
+      <label>E-mail<input name="email" type="email" required></label>
+      <label>Password<input name="pass" type="password" minlength="6" required></label>
+      <button value="in">Log in</button> <button value="up">Sign up!</button>
+    </form>
+  </section>
   <section class="box" id="postBox" hidden>
     <h2>Post a Track</h2>
     <form class="in" id="postForm">
       <label>Song title<input name="title" maxlength="80" required></label>
-      <label>Upload a song (up to 100 MB)<input name="file" type="file" accept="audio/*,.flac,.aif,.aiff,.m4a,.opus,.ogg,.amr,.wma"></label>
-      <label>Or paste a SoundCloud / audio link<input name="url" type="url" maxlength="500"></label>
+      <input name="file" id="file" type="file" accept="audio/*,.flac,.aif,.aiff,.m4a,.opus,.ogg,.amr,.wma" hidden>
+      <div class="pick"><button type="button" id="pickBtn">Choose file</button> <span id="fileName">No file chosen (100 MB max)</span></div>
       <label>Say something<textarea name="desc" maxlength="300" rows="2"></textarea></label>
-      <button>Post track</button>
+      <button id="postBtn">Post track</button>
     </form>
   </section>
-  <section class="box"><h2 id="feedHead">The Feed</h2><p class="in" id="empty">No tracks yet. Be the first to post one!</p><div id="feed"></div></section>
+  <section class="box" id="feedBox"><h2 id="feedHead">The Feed</h2><p class="in" id="empty">No tracks yet. Be the first to post one!</p><div id="feed"></div></section>
 </div>
 </main>
 <footer>next gen © 2026</footer>
@@ -126,7 +131,7 @@ const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const say = t => $('msg').textContent = t;
 const https = u => /^https:\/\//i.test(u || '');
-let me = null, view = null, users = {}, tracks = [], api;
+let me = null, view = null, page = '', filled = false, users = {}, tracks = [], api;
 const cards = new Map();
 
 // theme
@@ -158,7 +163,7 @@ function makeCard(t){
     player(t.url), el('div', {}, like, ' ', del), el('hr'));
   like.onclick = () => me ? run(api.like(t.id, !cards.get(t.id).t.likes.includes(me))) : say('Log in to give props.');
   let armed = false;
-  del.onclick = () => { if (armed) return run(api.remove(t.id)); armed = true; del.textContent = 'Click again to delete'; };
+  del.onclick = () => { if (armed) return run(api.remove(t.id)); armed = true; del.textContent = 'Confirm delete'; };
   return { node, top, like, del, t };
 }
 
@@ -182,11 +187,23 @@ function render(){
     if (!c.node.hidden) shown++;
   }
   $('empty').hidden = shown > 0;
-  $('authBox').hidden = !!me;
-  $('postBox').hidden = !me || (!!view && view !== me);
+  const needLogin = !me && (page === 'login' || page === 'upload');
+  $('authBox').hidden = !needLogin;
+  $('postBox').hidden = !(me && page === 'upload');
+  $('feedBox').hidden = page === 'login' || page === 'upload';
   $('outBtn').hidden = $('mine').hidden = !me;
-  $('editBox').hidden = !me || view !== me;
+  $('loginLink').hidden = !!me;
+  $('side').hidden = $('demo').hidden && !view;
+  document.querySelector('main').classList.toggle('two', !!view);
+  const editing = !!me && view === me;
+  $('editBox').hidden = !editing;
   $('profileBox').hidden = !view;
+  if (editing && users[me] && !filled) {
+    const f = $('editForm').elements;
+    for (const k of ['name','mood','about','pic']) f[k].value = users[me][k] || '';
+    f.color.value = users[me].color || '#ff9933';
+    filled = true;
+  }
   $('feedHead').textContent = view ? user(view).name + '’s Tracks' : 'The Feed';
   if (view) {
     const u = user(view);
@@ -197,18 +214,15 @@ function render(){
   }
 }
 
-function go(id){
-  view = id; say('');
-  if (id && id === me) {
-    const u = user(me), f = $('editForm').elements;
-    for (const k of ['name','mood','about','pic']) f[k].value = u[k] || '';
-    f.color.value = u.color || '#ff9933';
-  }
-  render(); scrollTo(0, 0);
+function route(){
+  const h = location.hash.slice(1);
+  page = h; view = h.startsWith('u/') ? h.slice(2) : null;
+  filled = false; say(''); render(); scrollTo(0, 0);
 }
+const go = id => { location.hash = id ? 'u/' + id : ''; };
+addEventListener('hashchange', route);
 const run = p => Promise.resolve(p).then(() => (say(''), true), e => (say(e.message.replace('Firebase: ', '')), false));
 
-$('home').onclick = () => go(null);
 $('mine').onclick = () => go(me);
 $('outBtn').onclick = () => run(api.signOut());
 const data = f => Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, k === 'pass' || typeof v !== 'string' ? v : v.trim()]));
@@ -228,15 +242,17 @@ onSubmit('authForm', async (d, e) => {
   } else await api.signIn(d.email, d.pass);
   $('authForm').reset();
 });
+$('pickBtn').onclick = () => $('file').click();
+$('file').onchange = () => $('fileName').textContent = $('file').files[0]?.name || 'No file chosen (100 MB max)';
+$('postForm').onreset = () => $('fileName').textContent = 'No file chosen (100 MB max)';
 onSubmit('postForm', async d => {
-  const file = d.file?.size ? d.file : null;
   if (!d.title) throw new Error('Add a song title.');
-  if (!file && !https(d.url)) throw new Error('Choose a file or paste a link that starts with https://');
-  const btn = $('postForm').querySelector('button');
+  if (!d.file?.size) throw new Error('Choose a song file first.');
+  $('postBtn').textContent = 'Uploading…';
   try {
-    if (file) { btn.textContent = 'Uploading…'; d.url = await upload(file); }
-    await api.post(d); $('postForm').reset();
-  } finally { btn.textContent = 'Post track'; }
+    d.url = await upload(d.file); delete d.file;
+    await api.post(d); $('postForm').reset(); go(null);
+  } finally { $('postBtn').textContent = 'Post track'; }
 });
 onSubmit('editForm', async d => {
   if (!d.name) throw new Error('Display name can’t be blank.');
@@ -244,7 +260,7 @@ onSubmit('editForm', async d => {
   await api.saveProfile(d);
 });
 
-const onUser = id => { me = id; view = null; say(''); render(); };
+const onUser = id => { me = id; if (id && page === 'login') location.hash = ''; route(); };
 
 function demoApi(){
   $('demo').hidden = false;
@@ -254,7 +270,7 @@ function demoApi(){
   return {
     signUp,
     signIn: email => signUp(email, '', email.split('@')[0]),
-    signOut: () => onUser(null),
+    signOut: () => { location.hash = ''; onUser(null); },
     post: async d => { tracks.unshift({ ...d, id: String(Date.now()), uid: me, likes: [], created: Date.now() }); render(); },
     like: async (id, on) => { const t = tracks.find(x => x.id === id); t.likes = on ? [...t.likes, me] : t.likes.filter(x => x !== me); render(); },
     remove: async id => { tracks = tracks.filter(x => x.id !== id); render(); },
@@ -280,7 +296,7 @@ async function firebaseApi(){
   return {
     signUp: async (email, pass, name) => { await U.createUserWithEmailAndPassword(auth, email, pass); await profile({ name, mood: '', about: '', pic: '', color: '#ff9933' }); },
     signIn: (email, pass) => U.signInWithEmailAndPassword(auth, email, pass),
-    signOut: () => U.signOut(auth),
+    signOut: () => U.signOut(auth).then(() => go(null)),
     post: d => F.addDoc(F.collection(db, 'tracks'), { title: d.title, url: d.url, desc: d.desc, uid: me, likes: [], created: F.serverTimestamp() }),
     like: (id, on) => F.updateDoc(F.doc(db, 'tracks', id), { likes: on ? F.arrayUnion(me) : F.arrayRemove(me) }),
     remove: id => F.deleteDoc(F.doc(db, 'tracks', id)),
@@ -290,7 +306,7 @@ async function firebaseApi(){
 
 try {
   api = firebaseConfig.apiKey === 'PASTE_ME' ? demoApi() : await firebaseApi();
-  render();
+  route();
 } catch (e) { say('Could not start: ' + e.message); }
 </script>
 </body>
