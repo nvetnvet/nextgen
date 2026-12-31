@@ -24,7 +24,6 @@ main.two{grid-template-columns:260px 1fr}
 .in{padding:8px;overflow-wrap:anywhere}
 input,textarea,button{font:inherit;color:var(--text);background:var(--box);border:2px inset var(--line);padding:5px;max-width:100%}
 input,textarea{width:100%;margin:2px 0 7px}
-input[type=color]{height:32px;padding:1px}
 button{width:140px;height:32px;padding:0;font:bold 12px/1 Verdana,Arial,sans-serif;white-space:nowrap;vertical-align:middle;background:var(--hot);color:var(--hottext);border:2px outset var(--line);cursor:pointer}
 button:active{border-style:inset}
 button:disabled{opacity:.6}
@@ -49,6 +48,10 @@ footer{text-align:center;padding:14px;font-size:11px}
 .controls input[type=range]{flex:1;min-width:100px;margin:0;padding:0;border:0;accent-color:#ff9933}
 .player iframe{margin:0;display:block}
 .cap{margin:0 0 8px}
+.swatches{display:grid;grid-template-columns:repeat(4,32px);gap:4px;margin:4px 0 8px}
+.swatches input{appearance:none;width:32px;height:32px;margin:0;padding:0;border:2px outset var(--line);border-radius:0;cursor:pointer}
+.swatches input:checked{border:3px solid var(--text)}
+.swatches input:focus-visible{outline:2px dashed #ff9933}
 </style>
 </head>
 <body>
@@ -67,10 +70,12 @@ footer{text-align:center;padding:14px;font-size:11px}
     <h2>Edit Profile</h2>
     <form class="in" id="editForm">
       <label>Display name<input name="name" maxlength="30" required></label>
-      <label>Mood<input name="mood" maxlength="60"></label>
       <label>About me<textarea name="about" maxlength="500" rows="3"></textarea></label>
-      <label>Picture link (https)<input name="pic" type="url" maxlength="500"></label>
-      <label>Profile color<input name="color" type="color"></label>
+      <input name="picFile" id="picFile" type="file" accept="image/*" hidden>
+      <div class="pick"><button type="button" id="picBtn">Choose picture</button> <span id="picName">No picture chosen</span></div>
+      <div>Profile color</div>
+      <div class="swatches" id="swatches"></div>
+      <label>Hex code<input name="color" id="hex" maxlength="7" placeholder="#ff9933" spellcheck="false"></label>
       <button>Save profile</button>
     </form>
   </section>
@@ -114,8 +119,9 @@ const firebaseConfig = {
 const CLOUD_NAME = "jmvesr8g";
 const UPLOAD_PRESET = "nextgen";
 
-function upload(file){
-  if (file.size > 100e6) return Promise.reject(new Error('That file is over 100 MB.'));
+function upload(file, kind = 'video'){
+  const image = kind === 'image';
+  if (file.size > (image ? 10e6 : 100e6)) return Promise.reject(new Error(`That file is over ${image ? 10 : 100} MB.`));
   if (CLOUD_NAME === 'PASTE_ME' || UPLOAD_PRESET === 'PASTE_ME') {
     if (firebaseConfig.apiKey === 'PASTE_ME') return Promise.resolve(URL.createObjectURL(file)); // demo mode
     return Promise.reject(new Error('File uploads aren’t set up yet.'));
@@ -124,11 +130,12 @@ function upload(file){
     const body = new FormData(), x = new XMLHttpRequest();
     body.append('file', file);
     body.append('upload_preset', UPLOAD_PRESET);
-    x.open('POST', `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/video/upload`); // audio goes in "video"
+    x.open('POST', `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/${kind}/upload`); // audio goes in "video"
     x.upload.onprogress = e => say('Uploading... ' + Math.round(e.loaded / e.total * 100) + '%');
     x.onload = () => {
       let r = {}; try { r = JSON.parse(x.responseText); } catch {}
       if (x.status !== 200) return no(new Error(r.error?.message || 'Upload failed.'));
+      if (image) return ok(r.secure_url.replace('/upload/', '/upload/c_fill,w_200,h_200/').replace(/\.[^./]+$/, '.jpg'));
       // formats most browsers can't play are served as mp3
       const playable = /\.(mp3|wav|flac|m4a|aac|ogg|opus)$/i.test(r.secure_url);
       ok(playable ? r.secure_url : r.secure_url.replace(/\.[^./]+$/, '.mp3'));
@@ -156,7 +163,7 @@ theme(saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'l
 $('themeBtn').onclick = () => theme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 
 const user = id => users[id] || { name: 'new user' };
-const avatar = u => https(u.pic) ? el('img', { className: 'pic', src: u.pic, alt: '' }) : el('div', { className: 'pic', textContent: (u.name || '?')[0].toUpperCase() });
+const avatar = u => https(u.pic) || u.pic?.startsWith('blob:') ? el('img', { className: 'pic', src: u.pic, alt: '' }) : el('div', { className: 'pic', textContent: (u.name || '?')[0].toUpperCase() });
 
 function player(url){
   let host = ''; try { host = new URL(url).hostname; } catch {}
@@ -240,8 +247,9 @@ function render(){
   $('profileBox').hidden = !view;
   if (editing && users[me] && !filled) {
     const f = $('editForm').elements;
-    for (const k of ['name','mood','about','pic']) f[k].value = users[me][k] || '';
-    f.color.value = users[me].color || '#ff9933';
+    $('editForm').reset();
+    for (const k of ['name','about']) f[k].value = users[me][k] || '';
+    setColor(users[me].color || '#ff9933');
     filled = true;
   }
   $('feedHead').textContent = view ? user(view).name + '’s Tracks' : 'The Feed';
@@ -249,11 +257,24 @@ function render(){
     const u = user(view);
     $('profileHead').textContent = u.name;
     $('profileHead').style.cssText = /^#[0-9a-f]{6}$/i.test(u.color) ? `background:${u.color};color:#fff;text-shadow:1px 1px 2px #000` : '';
-    $('profile').replaceChildren(avatar(u), el('p', {}, el('b', { textContent: 'Mood: ' }), u.mood || '♪'),
+    $('profile').replaceChildren(avatar(u), el('p'),
       el('b', { textContent: 'About me:' }), el('div', { className: 'pre', textContent: u.about || 'Nothing here yet.' }));
   }
 }
 
+const colors = ['#000000','#666666','#cccccc','#003399','#6699cc','#00cccc','#009933','#99cc00','#ffcc00','#ff9933','#cc3300','#cc0000','#ff3399','#ff99cc','#9933cc','#663300'];
+const swatches = colors.map(c => {
+  const r = el('input', { type: 'radio', name: 'swatch', value: c, title: c, ariaLabel: c });
+  r.style.background = c;
+  r.onchange = () => setColor(c);
+  return r;
+});
+$('swatches').append(...swatches);
+function setColor(c){ $('hex').value = c; swatches.forEach(r => r.checked = r.value === c.toLowerCase()); }
+$('hex').oninput = () => swatches.forEach(r => r.checked = r.value === $('hex').value.toLowerCase());
+$('picBtn').onclick = () => $('picFile').click();
+$('picFile').onchange = () => $('picName').textContent = $('picFile').files[0]?.name || 'No picture chosen';
+$('editForm').onreset = () => $('picName').textContent = 'No picture chosen';
 function route(){
   const h = location.hash.slice(1);
   page = h; view = h.startsWith('u/') ? h.slice(2) : null;
@@ -296,15 +317,17 @@ onSubmit('postForm', async d => {
 });
 onSubmit('editForm', async d => {
   if (!d.name) throw new Error('Display name can’t be blank.');
-  if (d.pic && !https(d.pic)) throw new Error('Picture link must start with https://');
-  await api.saveProfile(d);
+  if (!/^#[0-9a-f]{6}$/i.test(d.color)) throw new Error('Hex code should look like #ff9933.');
+  d.pic = d.picFile?.size ? await upload(d.picFile, 'image') : (users[me]?.pic || '');
+  await api.saveProfile({ name: d.name, about: d.about, pic: d.pic, color: d.color, mood: '' }); // mood stays blank so your database rules still pass
+  $('picFile').value = ''; $('picName').textContent = 'Saved!';
 });
 
 const onUser = id => { me = id; if (id && page === 'login') location.hash = ''; route(); };
 
 function demoApi(){
   $('demo').hidden = false;
-  users = { tom: { name: 'Tom', mood: 'chillin', about: 'your first friend', color: '#003399' } };
+  users = { tom: { name: 'Tom', about: 'your first friend', color: '#003399' } };
   tracks = [{ id: '1', uid: 'tom', title: 'demo song', desc: 'thanks for the add!', url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3', likes: [], created: Date.now() }];
   const signUp = async (email, pass, name) => { users.you = { name }; onUser('you'); };
   return {
