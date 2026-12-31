@@ -52,6 +52,11 @@ footer{text-align:center;padding:14px;font-size:11px}
 .swatches input{appearance:none;width:32px;height:32px;margin:0;padding:0;border:2px outset var(--line);border-radius:0;cursor:pointer}
 .swatches input:checked{border:3px solid var(--text)}
 .swatches input:focus-visible{outline:2px dashed #ff9933}
+#feed{display:flex;flex-direction:column}
+.announce{border:3px solid #ff9933;outline:2px solid var(--bar);background:var(--box);margin:12px 10px 2px;padding:10px;text-align:center;font-weight:bold;white-space:pre-wrap;overflow-wrap:anywhere}
+.rank{display:inline-block;border:2px outset;padding:0 5px;margin-left:5px;font:bold 11px Verdana,sans-serif;text-shadow:none}
+select{font:inherit;color:var(--text);background:var(--box);border:2px inset var(--line);height:32px;width:140px;vertical-align:middle}
+.member{border-bottom:1px solid var(--line);padding:6px 0}
 </style>
 </head>
 <body>
@@ -60,10 +65,11 @@ footer{text-align:center;padding:14px;font-size:11px}
   <button id="themeBtn"></button>
   <button id="outBtn" hidden>Sign out</button>
 </div></header>
-<nav><div class="wrap"><a href="#">Home</a><a href="#upload">Upload</a><a id="mine" hidden>My Profile</a><a id="loginLink" href="#login">Log in / Sign up</a></div></nav>
+<nav><div class="wrap"><a href="#">Home</a><a href="#upload">Upload</a><a id="mine" hidden>My Profile</a><a id="panelLink" href="#panel" hidden>Panel</a><a id="loginLink" href="#login">Log in / Sign up</a></div></nav>
+<div class="wrap"><div class="announce" id="announce" hidden></div></div>
 <main class="wrap">
 <aside id="side" hidden>
-  <p class="box in" id="demo" hidden>Demo mode: nothing is saved. Paste your Firebase config into index.html to go live.</p>
+  
   
   <section class="box" id="profileBox" hidden><h2 id="profileHead"></h2><div class="in" id="profile"></div></section>
   <section class="box" id="editBox" hidden>
@@ -82,9 +88,27 @@ footer{text-align:center;padding:14px;font-size:11px}
 </aside>
 <div>
   <p class="msg" id="msg" role="alert"></p>
+  <p class="box in msg" id="banned" hidden>You have been banned from posting.</p>
+  <div id="panel" hidden>
+    <section class="box"><h2>Announcement</h2><form class="in" id="annForm">
+      <label>Shown at the top of the site (leave blank to remove)<textarea name="text" id="annText" maxlength="300" rows="2"></textarea></label><button>Save</button></form></section>
+    <section class="box"><h2>Text Post</h2><form class="in" id="textForm">
+      <label>Title<input name="title" maxlength="80" required></label>
+      <label>Message<textarea name="desc" maxlength="300" rows="3" required></textarea></label><button>Post</button></form></section>
+    <section class="box"><h2>Ranks</h2><form class="in" id="rankForm">
+      <label>Rank name<input name="name" id="rankName" maxlength="20" required></label>
+      <div id="pickers"></div>
+      <p>Preview: <span class="rank" id="preview"></span></p><button>Create rank</button></form>
+      <div class="in" id="rankList"></div></section>
+    <section class="box"><h2>Members</h2><div class="in" id="members"></div></section>
+  </div>
+  <section class="box" id="claimBox" hidden><h2>Pick your username</h2><form class="in" id="claimForm">
+    <label>3 to 20 letters, numbers or _. It can’t be changed.<input name="username" maxlength="20" autocapitalize="none" required></label><button>Claim it</button>
+  </form></section>
   <section class="box" id="authBox" hidden>
     <h2>Member Login</h2>
     <form class="in" id="authForm">
+      <label>Username (new accounts, permanent)<input name="username" maxlength="20" autocapitalize="none"></label>
       <label>Display name (new accounts)<input name="name" maxlength="30"></label>
       <label>E-mail<input name="email" type="email" required></label>
       <label>Password<input name="pass" type="password" minlength="6" required></label>
@@ -150,6 +174,9 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 const say = t => $('msg').textContent = t;
 const https = u => /^https:\/\//i.test(u || '');
 let me = null, view = null, page = '', filled = false, users = {}, tracks = [], api;
+let admins = {}, bans = {}, ranks = {}, badges = {}, news = '', ready = false;
+const isOwner = id => admins[id]?.owner === true;
+const isStaff = () => !!admins[me] && !bans[me];
 const cards = new Map();
 
 // theme
@@ -204,14 +231,16 @@ document.addEventListener('play', e => document.querySelectorAll('audio').forEac
 
 function makeCard(t){
   const top = el('div', { className: 'row' }), like = el('button'), del = el('button', { textContent: 'Delete' });
+  const song = el('div', { className: 'song' }), pin = el('button');
+  pin.onclick = () => run(api.pin(t.id, !cards.get(t.id).t.pinned));
   const node = el('article', { className: 'in' }, top,
-    el('div', { className: 'player' }, el('div', { className: 'song', textContent: '♫ ' + t.title }), player(t.url)),
+    el('div', { className: 'player' }, song, ...(t.url ? [player(t.url)] : [])),
     el('div', { className: 'pre cap', textContent: t.desc || '' }),
-    el('div', {}, like, ' ', del), el('hr'));
+    el('div', {}, like, ' ', del, ' ', pin), el('hr'));
   like.onclick = () => me ? run(api.like(t.id, !cards.get(t.id).t.likes.includes(me))) : say('Log in to give props.');
   let armed = false;
   del.onclick = () => { if (armed) return run(api.remove(t.id)); armed = true; del.textContent = 'Confirm delete'; };
-  return { node, top, like, del, t };
+  return { node, top, like, del, pin, song, t };
 }
 
 function render(){
@@ -226,21 +255,34 @@ function render(){
     next = c.node; c.t = t;
     const u = user(t.uid);
     c.top.replaceChildren(avatar(u), el('div', {},
-      el('a', { textContent: u.name, href: '#', onclick: e => { e.preventDefault(); go(t.uid); } }),
+      el('a', { textContent: u.name, href: '#u/' + t.uid }), badge(t.uid),
+      el('div', { textContent: u.username ? '@' + u.username : '' }),
       el('div', { textContent: new Date(t.created).toLocaleString() })));
+    c.song.textContent = (t.pinned ? '📌 ' : '♫ ') + t.title;
+    c.node.style.order = t.pinned ? -1 : 0; // reorders on screen without restarting music
+    c.pin.textContent = t.pinned ? 'Unpin' : 'Pin';
+    c.pin.hidden = !isStaff();
     c.like.textContent = (t.likes.includes(me) ? '★' : '☆') + ' Props (' + t.likes.length + ')';
-    c.del.hidden = t.uid !== me;
+    c.del.hidden = !(t.uid === me || isOwner(me) || (isStaff() && !isOwner(t.uid)));
     c.node.hidden = !!view && t.uid !== view;
     if (!c.node.hidden) shown++;
   }
   $('empty').hidden = shown > 0;
   const needLogin = !me && (page === 'login' || page === 'upload');
   $('authBox').hidden = !needLogin;
-  $('postBox').hidden = !(me && page === 'upload');
-  $('feedBox').hidden = page === 'login' || page === 'upload';
+  $('postBox').hidden = !(me && page === 'upload' && !bans[me]);
+  $('banned').hidden = !bans[me];
+  $('claimBox').hidden = !(ready && me && !users[me]?.username);
+  $('panelLink').hidden = !isStaff();
+  $('panelLink').textContent = isOwner(me) ? 'Owner Panel' : 'Panel';
+  $('panel').hidden = !(page === 'panel' && isStaff());
+  $('announce').textContent = news;
+  $('announce').hidden = !news;
+  if (!$('panel').hidden) drawPanel();
+  $('feedBox').hidden = page === 'login' || page === 'upload' || page === 'panel';
   $('outBtn').hidden = $('mine').hidden = !me;
   $('loginLink').hidden = !!me;
-  $('side').hidden = $('demo').hidden && !view;
+  $('side').hidden = !view;
   document.querySelector('main').classList.toggle('two', !!view);
   const editing = !!me && view === me;
   $('editBox').hidden = !editing;
@@ -255,9 +297,9 @@ function render(){
   $('feedHead').textContent = view ? user(view).name + '’s Tracks' : 'The Feed';
   if (view) {
     const u = user(view);
-    $('profileHead').textContent = u.name;
+    $('profileHead').replaceChildren(u.name, badge(view));
     $('profileHead').style.cssText = /^#[0-9a-f]{6}$/i.test(u.color) ? `background:${u.color};color:#fff;text-shadow:1px 1px 2px #000` : '';
-    $('profile').replaceChildren(avatar(u), el('p'),
+    $('profile').replaceChildren(avatar(u), el('p', { textContent: u.username ? '@' + u.username : '' }),
       el('b', { textContent: 'About me:' }), el('div', { className: 'pre', textContent: u.about || 'Nothing here yet.' }));
   }
 }
@@ -275,6 +317,64 @@ $('hex').oninput = () => swatches.forEach(r => r.checked = r.value === $('hex').
 $('picBtn').onclick = () => $('picFile').click();
 $('picFile').onchange = () => $('picName').textContent = $('picFile').files[0]?.name || 'No picture chosen';
 $('editForm').onreset = () => $('picName').textContent = 'No picture chosen';
+function badge(uid){
+  const r = ranks[badges[uid]?.rank];
+  if (!r) return '';
+  const n = el('span', { className: 'rank', textContent: r.name });
+  Object.assign(n.style, { color: r.text, background: r.bg, borderColor: r.border });
+  return n;
+}
+const rankColors = {};
+for (const [key, label, start] of [['text','Text color','#ffffff'],['bg','Background','#003399'],['border','Border color','#ff9933']]) {
+  const hex = el('input', { value: start, maxLength: 7, ariaLabel: label + ' hex code' });
+  const grid = el('div', { className: 'swatches' });
+  for (const c of ['#ffffff', ...colors]) {
+    const r = el('input', { type: 'radio', name: key, title: c, ariaLabel: c, checked: c === start });
+    r.style.background = c;
+    r.onchange = () => { hex.value = c; preview(); };
+    grid.append(r);
+  }
+  hex.oninput = () => preview();
+  rankColors[key] = hex;
+  $('pickers').append(el('div', { textContent: label }), grid, hex);
+}
+function preview(){
+  $('preview').textContent = $('rankName').value || 'rank';
+  Object.assign($('preview').style, { color: rankColors.text.value, background: rankColors.bg.value, borderColor: rankColors.border.value });
+}
+$('rankName').oninput = preview;
+preview();
+const action = (label, fn) => el('button', { type: 'button', textContent: label, onclick: () => run(fn()) });
+function drawPanel(){
+  $('rankList').replaceChildren(...Object.entries(ranks).map(([id, r]) => {
+    const n = el('span', { className: 'rank', textContent: r.name });
+    Object.assign(n.style, { color: r.text, background: r.bg, borderColor: r.border });
+    return el('div', { className: 'member' }, n, ' ', action('Delete rank', () => api.removeRank(id)));
+  }));
+  $('members').replaceChildren(...Object.entries(users).map(([id, u]) => {
+    const role = isOwner(id) ? ' (owner)' : admins[id] ? ' (panel)' : bans[id] ? ' (banned)' : '';
+    const row = el('div', { className: 'member' }, el('a', { textContent: u.name, href: '#u/' + id }), badge(id), u.username ? ' @' + u.username : '', role, el('br'));
+    if (isOwner(id) && !isOwner(me)) return row;
+    const pick = el('select', { ariaLabel: 'Rank for ' + u.name }, new Option('No rank', ''), ...Object.entries(ranks).map(([rid, r]) => new Option(r.name, rid)));
+    pick.value = ranks[badges[id]?.rank] ? badges[id].rank : '';
+    pick.onchange = () => run(api.setRank(id, pick.value));
+    row.append(pick, ' ');
+    if (!isOwner(id) && (isOwner(me) || !admins[id])) row.append(action(bans[id] ? 'Unban' : 'Ban', () => api.ban(id, !bans[id])), ' ');
+    if (isOwner(me) && !isOwner(id)) row.append(action(admins[id] ? 'Remove panel' : 'Give panel', () => api.grant(id, !admins[id])));
+    return row;
+  }));
+}
+onSubmit('annForm', d => api.announce(d.text));
+onSubmit('textForm', async d => {
+  if (!d.title || !d.desc) throw new Error('Add a title and a message.');
+  await api.post({ title: d.title, desc: d.desc, url: '' }); $('textForm').reset(); go(null);
+});
+onSubmit('rankForm', async () => {
+  const r = { name: $('rankName').value.trim(), text: rankColors.text.value, bg: rankColors.bg.value, border: rankColors.border.value };
+  if (!r.name) throw new Error('Name your rank.');
+  if (![r.text, r.bg, r.border].every(c => /^#[0-9a-f]{6}$/i.test(c))) throw new Error('Hex codes should look like #ff9933.');
+  await api.addRank(r); $('rankName').value = ''; preview();
+});
 function route(){
   const h = location.hash.slice(1);
   page = h; view = h.startsWith('u/') ? h.slice(2) : null;
@@ -296,10 +396,16 @@ function onSubmit(id, fn){
     btns.forEach(b => b.disabled = false);
   };
 }
+function cleanName(v){
+  const n = (v || '').replace(/^@/, '').toLowerCase();
+  if (!/^[a-z0-9_]{3,20}$/.test(n)) throw new Error('Usernames are 3 to 20 letters, numbers or _.');
+  return n;
+}
+onSubmit('claimForm', async d => api.claim(cleanName(d.username)));
 onSubmit('authForm', async (d, e) => {
   if (e.submitter?.value === 'up') {
-    if (!d.name) throw new Error('Pick a display name to sign up.');
-    await api.signUp(d.email, d.pass, d.name);
+    const username = cleanName(d.username);
+    await api.signUp(d.email, d.pass, d.name || username, username);
   } else await api.signIn(d.email, d.pass);
   $('authForm').reset();
 });
@@ -325,50 +431,65 @@ onSubmit('editForm', async d => {
 
 const onUser = id => { me = id; if (id && page === 'login') location.hash = ''; route(); };
 
-function demoApi(){
-  $('demo').hidden = false;
-  users = { tom: { name: 'Tom', about: 'your first friend', color: '#003399' } };
-  tracks = [{ id: '1', uid: 'tom', title: 'demo song', desc: 'thanks for the add!', url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3', likes: [], created: Date.now() }];
-  const signUp = async (email, pass, name) => { users.you = { name }; onUser('you'); };
-  return {
-    signUp,
-    signIn: email => signUp(email, '', email.split('@')[0]),
-    signOut: () => { location.hash = ''; onUser(null); },
-    post: async d => { tracks.unshift({ ...d, id: String(Date.now()), uid: me, likes: [], created: Date.now() }); render(); },
-    like: async (id, on) => { const t = tracks.find(x => x.id === id); t.likes = on ? [...t.likes, me] : t.likes.filter(x => x !== me); render(); },
-    remove: async id => { tracks = tracks.filter(x => x.id !== id); render(); },
-    saveProfile: async d => { users[me] = d; render(); }
-  };
-}
-
 async function firebaseApi(){
   const base = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-';
   const [A, U, F] = await Promise.all(['app','auth','firestore'].map(n => import(base + n + '.js')));
   const app = A.initializeApp(firebaseConfig), auth = U.getAuth(app), db = F.getFirestore(app);
   const fail = e => say('Could not load: ' + e.message);
-  F.onSnapshot(F.collection(db, 'users'), s => {
-    users = Object.fromEntries(s.docs.map(d => [d.id, d.data()]));
+  const col = n => F.collection(db, n), ref = (n, id) => F.doc(db, n, id);
+  const watch = (n, set) => F.onSnapshot(col(n), s => { set(Object.fromEntries(s.docs.map(d => [d.id, d.data()]))); render(); }, fail);
+  watch('users', v => { users = v; ready = true; });
+  watch('admins', v => admins = v);
+  watch('bans', v => bans = v);
+  watch('ranks', v => ranks = v);
+  watch('badges', v => badges = v);
+  watch('config', v => { news = v.site?.text || ''; $('annText').value = news; });
+  let recent = [], pinned = [];
+  const feed = (q, set) => F.onSnapshot(q, s => {
+    set(s.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return { ...x, id: d.id, created: x.created.toMillis() }; }));
+    tracks = [...new Map([...recent, ...pinned].map(t => [t.id, t])).values()].sort((a, b) => b.created - a.created);
     render();
   }, fail);
-  F.onSnapshot(F.query(F.collection(db, 'tracks'), F.orderBy('created', 'desc'), F.limit(50)), s => {
-    tracks = s.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return { ...x, id: d.id, created: x.created.toMillis() }; });
-    render();
-  }, fail);
+  feed(F.query(col('tracks'), F.orderBy('created', 'desc'), F.limit(50)), v => recent = v);
+  feed(F.query(col('tracks'), F.where('pinned', '==', true)), v => pinned = v);
   U.onAuthStateChanged(auth, u => onUser(u ? u.uid : null));
-  const profile = d => F.setDoc(F.doc(db, 'users', auth.currentUser.uid), d);
+  const profile = d => {
+    const username = users[auth.currentUser.uid]?.username;
+    return F.setDoc(ref('users', auth.currentUser.uid), username ? { ...d, username } : d);
+  };
+  // username and profile are saved together, so each name belongs to exactly one account
+  const claim = (username, name) => {
+    const uid = auth.currentUser.uid, old = users[uid] || {};
+    const batch = F.writeBatch(db);
+    batch.set(ref('usernames', username), { uid });
+    batch.set(ref('users', uid), { name: name || old.name || username, mood: '', about: old.about || '', pic: old.pic || '', color: old.color || '#ff9933', username });
+    return batch.commit().catch(() => { throw new Error('That username is taken or reserved. Pick another.'); });
+  };
   return {
-    signUp: async (email, pass, name) => { await U.createUserWithEmailAndPassword(auth, email, pass); await profile({ name, mood: '', about: '', pic: '', color: '#ff9933' }); },
+    signUp: async (email, pass, name, username) => {
+      if ((await F.getDoc(ref('usernames', username))).exists()) throw new Error('That username is taken.');
+      await U.createUserWithEmailAndPassword(auth, email, pass);
+      await claim(username, name);
+    },
+    claim,
     signIn: (email, pass) => U.signInWithEmailAndPassword(auth, email, pass),
     signOut: () => U.signOut(auth).then(() => go(null)),
-    post: d => F.addDoc(F.collection(db, 'tracks'), { title: d.title, url: d.url, desc: d.desc, uid: me, likes: [], created: F.serverTimestamp() }),
-    like: (id, on) => F.updateDoc(F.doc(db, 'tracks', id), { likes: on ? F.arrayUnion(me) : F.arrayRemove(me) }),
-    remove: id => F.deleteDoc(F.doc(db, 'tracks', id)),
-    saveProfile: ({ name, mood, about, pic, color }) => profile({ name, mood, about, pic, color })
+    post: d => F.addDoc(col('tracks'), { title: d.title, url: d.url, desc: d.desc, uid: me, likes: [], created: F.serverTimestamp() }),
+    like: (id, on) => F.updateDoc(ref('tracks', id), { likes: on ? F.arrayUnion(me) : F.arrayRemove(me) }),
+    pin: (id, on) => F.updateDoc(ref('tracks', id), { pinned: on }),
+    remove: id => F.deleteDoc(ref('tracks', id)),
+    saveProfile: profile,
+    announce: text => F.setDoc(ref('config', 'site'), { text }),
+    addRank: r => F.addDoc(col('ranks'), r),
+    removeRank: id => F.deleteDoc(ref('ranks', id)),
+    setRank: (uid, rank) => rank ? F.setDoc(ref('badges', uid), { rank }) : F.deleteDoc(ref('badges', uid)),
+    ban: (uid, on) => on ? F.setDoc(ref('bans', uid), { by: me }) : F.deleteDoc(ref('bans', uid)),
+    grant: (uid, on) => on ? F.setDoc(ref('admins', uid), { owner: false }) : F.deleteDoc(ref('admins', uid))
   };
 }
 
 try {
-  api = firebaseConfig.apiKey === 'PASTE_ME' ? demoApi() : await firebaseApi();
+  api = await firebaseApi();
   route();
 } catch (e) { say('Could not start: ' + e.message); }
 </script>
