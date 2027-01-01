@@ -57,6 +57,13 @@ footer{text-align:center;padding:14px;font-size:11px}
 .rank{display:inline-block;border:2px outset;padding:0 5px;margin-left:5px;font:bold 11px Verdana,sans-serif;text-shadow:none}
 select{font:inherit;color:var(--text);background:var(--box);border:2px inset var(--line);height:32px;width:140px;vertical-align:middle}
 .member{border-bottom:1px solid var(--line);padding:6px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:8px}
+.tile{border:2px outset var(--line);padding:4px;min-width:0;text-align:center}
+.tile>*{display:block;margin:0 auto 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cover{width:100%;aspect-ratio:1;object-fit:cover;background:var(--sub);color:#fff;font:bold 40px/2.8 Arial;text-align:center}
+.top{display:flex;flex-wrap:wrap;gap:8px;padding:8px}.top>.cover{width:100px;height:100px;line-height:100px}
+.seek{display:flex;align-items:flex-end;gap:1px;height:56px;background:#000833;border:2px inset var(--line);padding:3px;cursor:pointer}
+.seek i{flex:1;background:#6699cc}.seek i.done{background:#ff9933}
 </style>
 </head>
 <body>
@@ -119,10 +126,20 @@ select{font:inherit;color:var(--text);background:var(--box);border:2px inset var
       <label>Song title<input name="title" maxlength="80" required></label>
       <input name="file" id="file" type="file" accept="audio/*,.flac,.aif,.aiff,.m4a,.opus,.ogg,.amr,.wma" hidden>
       <div class="pick"><button type="button" id="pickBtn">Choose file</button> <span id="fileName">No file chosen (100 MB max)</span></div>
+      <label>Cover art (optional)<input name="art" type="file" accept="image/*"></label>
       <label>Say something<textarea name="desc" maxlength="300" rows="2"></textarea></label>
       <button id="postBtn">Post track</button>
     </form>
   </section>
+  <div id="front" hidden>
+    <input id="search" type="search" placeholder="search tracks or people" aria-label="Search tracks or people">
+    <section class="box" id="foundBox" hidden><h2>Search results</h2><div class="in" id="people"></div><div class="grid" id="found"></div></section>
+    <div id="sections">
+      <section class="box"><h2 id="topHead">Top song today</h2><div id="topSong"></div></section>
+      <section class="box"><h2>Discover: a random mix</h2><div class="in"><button id="shuffle">Shuffle picks</button></div><div class="grid" id="discover"></div></section>
+      <section class="box"><h2>New songs: newest first</h2><div class="grid" id="newest"></div></section>
+    </div>
+  </div>
   <section class="box" id="feedBox"><h2 id="feedHead">The Feed</h2><p class="in" id="empty">No tracks yet. Be the first to post one!</p><div id="feed"></div></section>
 </div>
 </main>
@@ -238,6 +255,7 @@ function makeCard(t){
   like.onclick = () => me ? run(api.like(t.id, !cards.get(t.id).t.likes.includes(me))) : say('Log in to give props.');
   let armed = false;
   del.onclick = () => { if (armed) return run(api.remove(t.id)); armed = true; del.textContent = 'Confirm delete'; };
+  node.querySelector('audio')?.addEventListener('playing', () => { if (me && !bans[me]) api.play(cards.get(t.id).t).catch(() => {}); }, { once: true });
   return { node, top, like, del, pin, song, t };
 }
 
@@ -291,6 +309,8 @@ function render(){
     setColor(users[me].color || '#ff9933');
     filled = true;
   }
+  $('front').hidden = page !== '';
+  if (page === '') front();
   $('feedHead').textContent = view ? user(view).name + '’s Tracks' : 'The Feed';
   if (view) {
     const u = user(view);
@@ -300,6 +320,62 @@ function render(){
       el('b', { textContent: 'About me:' }), el('div', { className: 'pre', textContent: u.about || 'Nothing here yet.' }));
   }
 }
+
+const today = () => Math.floor(Date.now() / 86400000);
+const audioOf = id => cards.get(id)?.node.querySelector('audio');
+const picks = new Map();
+let topId = null;
+const toggle = id => { const a = audioOf(id); if (a) a.paused ? a.play().catch(() => say('Can’t play that song.')) : a.pause(); };
+const cover = t => https(t.cover) ? el('img', { className: 'cover', src: t.cover, alt: '', loading: 'lazy' }) : el('div', { className: 'cover', textContent: '♫' });
+const playBtn = id => { const b = el('button', { textContent: audioOf(id)?.paused === false ? '❚❚ Pause' : '▶ Play', onclick: () => toggle(id) }); b.dataset.play = id; return b; };
+const tile = t => el('div', { className: 'tile' }, cover(t), el('b', { textContent: t.title }),
+  el('a', { textContent: user(t.uid).name, href: '#u/' + t.uid }), el('div', { textContent: '▶ ' + (t.plays || 0) + ' plays' }), playBtn(t.id));
+
+function front(){
+  const songs = tracks.filter(t => t.url && audioOf(t.id));
+  const q = $('search').value.trim().toLowerCase().replace(/^@/, '');
+  $('foundBox').hidden = !q; $('sections').hidden = !!q;
+  if (q) {
+    const people = Object.entries(users).filter(([, u]) => u.username?.includes(q));
+    const found = songs.filter(t => (t.title + ' ' + user(t.uid).name).toLowerCase().includes(q));
+    $('people').replaceChildren(...people.map(([id, u]) => el('a', { textContent: u.name + ' ', href: '#u/' + id })),
+      people.length || found.length ? '' : 'Nothing found.');
+    $('found').replaceChildren(...found.map(tile));
+    return;
+  }
+  const day = today(), count = t => t.day === day ? t.dayPlays : 0;
+  const best = [...songs].sort((a, b) => count(b) - count(a) || (b.plays || 0) - (a.plays || 0))[0];
+  topId = best?.id;
+  $('topHead').textContent = best && count(best) ? `Top song today (played ${count(best)} times)` : 'Top song';
+  if (best) {
+    const bar = el('div', { className: 'seek', id: 'seekBar', title: 'Click to skip' });
+    for (let i = 0; i < 60; i++) { const b = el('i'); b.style.height = 30 + (i * 37 + best.title.length * 11) % 70 + '%'; bar.append(b); }
+    bar.onclick = e => {
+      const a = audioOf(topId), r = bar.getBoundingClientRect();
+      if (a.duration) a.currentTime = (e.clientX - r.left) / r.width * a.duration; else toggle(topId);
+    };
+    const info = el('div', {}, el('b', { textContent: best.title }), ' by ', el('a', { textContent: user(best.uid).name, href: '#u/' + best.uid }));
+    info.style.cssText = 'flex:1;min-width:150px';
+    info.append(bar, el('div', { id: 'topTime', textContent: '0:00' }), playBtn(best.id));
+    $('topSong').replaceChildren(el('div', { className: 'top' }, cover(best), info));
+    progress();
+  } else $('topSong').replaceChildren(el('p', { className: 'in', textContent: 'No songs yet.' }));
+  for (const t of songs) if (!picks.has(t.id)) picks.set(t.id, Math.random());
+  $('discover').replaceChildren(...[...songs].sort((a, b) => picks.get(a.id) - picks.get(b.id)).slice(0, 4).map(tile));
+  $('newest').replaceChildren(...songs.slice(0, 6).map(tile));
+}
+function progress(){
+  const a = audioOf(topId), bar = $('seekBar');
+  if (!a || !bar) return;
+  const done = a.duration ? a.currentTime / a.duration : 0;
+  [...bar.children].forEach((b, i) => b.className = i / 60 < done ? 'done' : '');
+  $('topTime').textContent = clock(a.currentTime) + ' / ' + clock(a.duration);
+}
+document.addEventListener('timeupdate', progress, true);
+for (const type of ['play','pause']) document.addEventListener(type, () =>
+  document.querySelectorAll('[data-play]').forEach(b => b.textContent = audioOf(b.dataset.play)?.paused === false ? '❚❚ Pause' : '▶ Play'), true);
+$('search').oninput = front;
+$('shuffle').onclick = () => { picks.clear(); front(); };
 
 const colors = ['#000000','#666666','#cccccc','#003399','#6699cc','#00cccc','#009933','#99cc00','#ffcc00','#ff9933','#cc3300','#cc0000','#ff3399','#ff99cc','#9933cc','#663300'];
 const swatches = colors.map(c => {
@@ -414,7 +490,8 @@ onSubmit('postForm', async d => {
   if (!d.file?.size) throw new Error('Choose a song file first.');
   $('postBtn').textContent = 'Uploading…';
   try {
-    d.url = await upload(d.file); delete d.file;
+    d.cover = d.art?.size ? await upload(d.art, 'image') : '';
+    d.url = await upload(d.file); delete d.file; delete d.art;
     await api.post(d); $('postForm').reset(); go(null);
   } finally { $('postBtn').textContent = 'Post track'; }
 });
@@ -482,8 +559,9 @@ async function firebaseApi(){
     claim,
     signIn: (email, pass) => U.signInWithEmailAndPassword(auth, email, pass),
     signOut: () => U.signOut(auth).then(() => go(null)),
-    post: d => F.addDoc(col('tracks'), { title: d.title, url: d.url, desc: d.desc, uid: me, likes: [], created: F.serverTimestamp() }),
+    post: d => F.addDoc(col('tracks'), { title: d.title, url: d.url, cover: d.cover || '', desc: d.desc, uid: me, likes: [], created: F.serverTimestamp() }),
     like: (id, on) => F.updateDoc(ref('tracks', id), { likes: on ? F.arrayUnion(me) : F.arrayRemove(me) }),
+    play: t => { const day = today(); return F.updateDoc(ref('tracks', t.id), { plays: F.increment(1), day, dayPlays: t.day === day ? F.increment(1) : 1 }); },
     pin: (id, on) => F.updateDoc(ref('tracks', id), { pinned: on }),
     remove: id => F.deleteDoc(ref('tracks', id)),
     saveProfile: profile,
