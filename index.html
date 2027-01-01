@@ -461,8 +461,16 @@ async function firebaseApi(){
     const batch = F.writeBatch(db);
     if (!held.exists()) batch.set(ref('usernames', username), { uid });
     batch.set(ref('users', uid), { name: username, mood: '', about: old.about || '', pic: old.pic || '', color: old.color || '#ff9933', username });
-    return batch.commit().catch(e => {
-      throw new Error(username === 'nvet' ? 'The database refused @nvet. Check that admins/your-UID has owner = true (boolean) and the new rules are published.' : 'Could not claim that username: ' + e.message);
+    return batch.commit().catch(async e => {
+      if (username !== 'nvet') throw new Error('Could not claim that username: ' + e.message);
+      let why;
+      try {
+        const a = await F.getDoc(ref('admins', uid));
+        if (!a.exists()) why = 'No document in "admins" has this exact ID. Create one with the ID above.';
+        else if (a.data().owner !== true) why = 'Your admins document was found, but it needs a field named owner, type boolean, value true. It now holds: ' + JSON.stringify(a.data());
+        else why = 'Your admins entry is correct, so the rules are the problem. Publish the newest firestore.rules.';
+      } catch { why = 'The database would not let the site read "admins". Publish the newest firestore.rules.'; }
+      throw new Error('@nvet was refused. Your UID is ' + uid + ' . ' + why);
     });
   };
   return {
