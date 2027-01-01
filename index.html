@@ -62,8 +62,6 @@ select{font:inherit;color:var(--text);background:var(--box);border:2px inset var
 .tile>*{display:block;margin:0 auto 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .cover{width:100%;aspect-ratio:1;object-fit:cover;background:var(--sub);color:#fff;font:bold 40px/2.8 Arial;text-align:center}
 .top{display:flex;flex-wrap:wrap;gap:8px;padding:8px}.top>.cover{width:100px;height:100px;line-height:100px}
-.seek{display:flex;align-items:flex-end;gap:1px;height:56px;background:#000833;border:2px inset var(--line);padding:3px;cursor:pointer}
-.seek i{flex:1;background:#6699cc}.seek i.done{background:#ff9933}
 </style>
 </head>
 <body>
@@ -215,8 +213,7 @@ function player(url){
   return retroPlayer(https(url) || url.startsWith('blob:') ? url : '');
 }
 const clock = s => Number.isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '0:00';
-function retroPlayer(src){
-  const audio = el('audio', { preload: 'none', src });
+function makeWave(){
   const wave = el('div', { className: 'wave', ariaHidden: 'true' });
   for (let i = 0; i < 28; i++) {
     const bar = el('i');
@@ -224,6 +221,11 @@ function retroPlayer(src){
     bar.style.animationDelay = -(i * 5 % 13) / 10 + 's';
     wave.append(bar);
   }
+  return wave;
+}
+function retroPlayer(src){
+  const audio = el('audio', { preload: 'none', src });
+  const wave = makeWave();
   const btn = el('button', { type: 'button', textContent: '▶ Play' });
   const seek = el('input', { type: 'range', min: 0, max: 100, value: 0, ariaLabel: 'Song position' });
   const time = el('span', { textContent: '0:00' });
@@ -280,10 +282,11 @@ function render(){
     c.pin.hidden = !isStaff();
     c.like.textContent = (t.likes.includes(me) ? '★' : '☆') + ' Props (' + t.likes.length + ')';
     c.del.hidden = !(t.uid === me || isOwner(me) || (isStaff() && !isOwner(t.uid)));
-    c.node.hidden = !!view && t.uid !== view;
+    c.node.hidden = view ? t.uid !== view : !!t.url;
     if (!c.node.hidden) shown++;
   }
   $('empty').hidden = shown > 0;
+  $('empty').textContent = view ? 'No posts yet.' : 'No news yet.';
   const needLogin = !me && (page === 'login' || page === 'upload');
   $('authBox').hidden = !needLogin;
   $('postBox').hidden = !(me && page === 'upload' && !bans[me]);
@@ -349,15 +352,15 @@ function front(){
   topId = best?.id;
   $('topHead').textContent = best && count(best) ? `Top song today (played ${count(best)} times)` : 'Top song';
   if (best) {
-    const bar = el('div', { className: 'seek', id: 'seekBar', title: 'Click to skip' });
-    for (let i = 0; i < 60; i++) { const b = el('i'); b.style.height = 30 + (i * 37 + best.title.length * 11) % 70 + '%'; bar.append(b); }
-    bar.onclick = e => {
-      const a = audioOf(topId), r = bar.getBoundingClientRect();
-      if (a.duration) a.currentTime = (e.clientX - r.left) / r.width * a.duration; else toggle(topId);
-    };
+    const seek = el('input', { type: 'range', id: 'topSeek', min: 0, max: 100, value: 0, ariaLabel: 'Song position' });
+    seek.oninput = () => { const a = audioOf(topId); if (a.duration) a.currentTime = seek.value / 100 * a.duration; };
+    const player = el('div', { id: 'topPlayer' }, makeWave(),
+      el('div', { className: 'controls' }, playBtn(best.id), seek, el('span', { id: 'topTime', textContent: '0:00' })));
+    const a = audioOf(best.id);
+    player.classList.toggle('on', !a.paused && a.readyState > 2);
     const info = el('div', {}, el('b', { textContent: best.title }), ' by ', el('a', { textContent: user(best.uid).name, href: '#u/' + best.uid }));
     info.style.cssText = 'flex:1;min-width:150px';
-    info.append(bar, el('div', { id: 'topTime', textContent: '0:00' }), playBtn(best.id));
+    info.append(player);
     $('topSong').replaceChildren(el('div', { className: 'top' }, cover(best), info));
     progress();
   } else $('topSong').replaceChildren(el('p', { className: 'in', textContent: 'No songs yet.' }));
@@ -366,12 +369,14 @@ function front(){
   $('newest').replaceChildren(...songs.slice(0, 6).map(tile));
 }
 function progress(){
-  const a = audioOf(topId), bar = $('seekBar');
-  if (!a || !bar) return;
-  const done = a.duration ? a.currentTime / a.duration : 0;
-  [...bar.children].forEach((b, i) => b.className = i / 60 < done ? 'done' : '');
+  const a = audioOf(topId), seek = $('topSeek');
+  if (!a || !seek) return;
+  seek.value = a.duration ? a.currentTime / a.duration * 100 : 0;
   $('topTime').textContent = clock(a.currentTime) + ' / ' + clock(a.duration);
 }
+for (const type of ['playing','pause','waiting']) document.addEventListener(type, e => {
+  if (e.target === audioOf(topId)) $('topPlayer')?.classList.toggle('on', type === 'playing');
+}, true);
 document.addEventListener('timeupdate', progress, true);
 for (const type of ['play','pause']) document.addEventListener(type, () =>
   document.querySelectorAll('[data-play]').forEach(b => b.textContent = audioOf(b.dataset.play)?.paused === false ? '❚❚ Pause' : '▶ Play'), true);
@@ -495,7 +500,7 @@ onSubmit('postForm', async d => {
   try {
     d.cover = d.art?.size ? await upload(d.art, 'image') : '';
     d.url = await upload(d.file); delete d.file; delete d.art;
-    await api.post(d); $('postForm').reset(); location.hash = 'feed';
+    await api.post(d); $('postForm').reset(); go(null);
   } finally { $('postBtn').textContent = 'Post track'; }
 });
 onSubmit('editForm', async d => {
