@@ -72,7 +72,7 @@ select{font:inherit;color:var(--text);background:var(--box);border:2px inset var
   <button id="themeBtn"></button>
   <button id="outBtn" hidden>Sign out</button>
 </div></header>
-<nav><div class="wrap"><a href="#">Home</a><a href="#upload">Upload</a><a id="mine" hidden>My Profile</a><a id="panelLink" href="#panel" hidden>Panel</a><a id="loginLink" href="#login">Log in / Sign up</a></div></nav>
+<nav><div class="wrap"><a href="#">Home</a><a href="#feed">Feed</a><a href="#upload">Upload</a><a id="mine" hidden>My Profile</a><a id="panelLink" href="#panel" hidden>Panel</a><a id="loginLink" href="#login">Log in / Sign up</a></div></nav>
 <div class="wrap"><div class="announce" id="announce" hidden></div></div>
 <main class="wrap">
 <aside id="side" hidden>
@@ -126,7 +126,8 @@ select{font:inherit;color:var(--text);background:var(--box);border:2px inset var
       <label>Song title<input name="title" maxlength="80" required></label>
       <input name="file" id="file" type="file" accept="audio/*,.flac,.aif,.aiff,.m4a,.opus,.ogg,.amr,.wma" hidden>
       <div class="pick"><button type="button" id="pickBtn">Choose file</button> <span id="fileName">No file chosen (100 MB max)</span></div>
-      <label>Cover art (optional)<input name="art" type="file" accept="image/*"></label>
+      <input name="art" id="art" type="file" accept="image/*" hidden>
+      <div class="pick"><button type="button" id="artBtn">Choose file</button> <span id="artName">Cover art (optional)</span></div>
       <label>Say something<textarea name="desc" maxlength="300" rows="2"></textarea></label>
       <button id="postBtn">Post track</button>
     </form>
@@ -294,7 +295,7 @@ function render(){
   $('announce').textContent = news;
   $('announce').hidden = !news;
   if (!$('panel').hidden) drawPanel();
-  $('feedBox').hidden = page === 'login' || page === 'upload' || page === 'panel';
+  $('feedBox').hidden = !(page === 'feed' || view);
   $('outBtn').hidden = $('mine').hidden = !me;
   $('loginLink').hidden = !!me;
   $('side').hidden = !view;
@@ -440,7 +441,7 @@ function drawPanel(){
 onSubmit('annForm', d => api.announce(d.text));
 onSubmit('textForm', async d => {
   if (!d.title || !d.desc) throw new Error('Add a title and a message.');
-  await api.post({ title: d.title, desc: d.desc, url: '' }); $('textForm').reset(); go(null);
+  await api.post({ title: d.title, desc: d.desc, url: '' }); $('textForm').reset(); location.hash = 'feed';
 });
 onSubmit('rankForm', async () => {
   const r = { name: $('rankName').value.trim(), text: rankColors.text.value, bg: rankColors.bg.value, border: rankColors.border.value };
@@ -483,8 +484,10 @@ onSubmit('authForm', async (d, e) => {
   $('authForm').reset();
 });
 $('pickBtn').onclick = () => $('file').click();
+$('artBtn').onclick = () => $('art').click();
+$('art').onchange = () => $('artName').textContent = $('art').files[0]?.name || 'Cover art (optional)';
 $('file').onchange = () => $('fileName').textContent = $('file').files[0]?.name || 'No file chosen (100 MB max)';
-$('postForm').onreset = () => $('fileName').textContent = 'No file chosen (100 MB max)';
+$('postForm').onreset = () => { $('fileName').textContent = 'No file chosen (100 MB max)'; $('artName').textContent = 'Cover art (optional)'; };
 onSubmit('postForm', async d => {
   if (!d.title) throw new Error('Add a song title.');
   if (!d.file?.size) throw new Error('Choose a song file first.');
@@ -492,7 +495,7 @@ onSubmit('postForm', async d => {
   try {
     d.cover = d.art?.size ? await upload(d.art, 'image') : '';
     d.url = await upload(d.file); delete d.file; delete d.art;
-    await api.post(d); $('postForm').reset(); go(null);
+    await api.post(d); $('postForm').reset(); location.hash = 'feed';
   } finally { $('postBtn').textContent = 'Post track'; }
 });
 onSubmit('editForm', async d => {
