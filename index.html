@@ -75,7 +75,6 @@ select{font:inherit;color:var(--text);background:var(--box);border:2px inset var
   <section class="box" id="editBox" hidden>
     <h2>Edit Profile</h2>
     <form class="in" id="editForm">
-      <label>Display name<input name="name" maxlength="30" required></label>
       <label>About me<textarea name="about" maxlength="500" rows="3"></textarea></label>
       <input name="picFile" id="picFile" type="file" accept="image/*" hidden>
       <div class="pick"><button type="button" id="picBtn">Choose picture</button> <span id="picName">No picture chosen</span></div>
@@ -108,8 +107,7 @@ select{font:inherit;color:var(--text);background:var(--box);border:2px inset var
   <section class="box" id="authBox" hidden>
     <h2>Member Login</h2>
     <form class="in" id="authForm">
-      <label>Username (new accounts, permanent)<input name="username" maxlength="20" autocapitalize="none"></label>
-      <label>Display name (new accounts)<input name="name" maxlength="30"></label>
+      <label>Username (new accounts only, permanent)<input name="username" maxlength="20" autocapitalize="none"></label>
       <label>E-mail<input name="email" type="email" required></label>
       <label>Password<input name="pass" type="password" minlength="6" required></label>
       <button value="in">Log in</button> <button value="up">Sign up!</button>
@@ -256,7 +254,6 @@ function render(){
     const u = user(t.uid);
     c.top.replaceChildren(avatar(u), el('div', {},
       el('a', { textContent: u.name, href: '#u/' + t.uid }), badge(t.uid),
-      el('div', { textContent: u.username ? '@' + u.username : '' }),
       el('div', { textContent: new Date(t.created).toLocaleString() })));
     c.song.textContent = (t.pinned ? '📌 ' : '♫ ') + t.title;
     c.node.style.order = t.pinned ? -1 : 0; // reorders on screen without restarting music
@@ -290,7 +287,7 @@ function render(){
   if (editing && users[me] && !filled) {
     const f = $('editForm').elements;
     $('editForm').reset();
-    for (const k of ['name','about']) f[k].value = users[me][k] || '';
+    for (const k of ['about']) f[k].value = users[me][k] || '';
     setColor(users[me].color || '#ff9933');
     filled = true;
   }
@@ -299,7 +296,7 @@ function render(){
     const u = user(view);
     $('profileHead').replaceChildren(u.name, badge(view));
     $('profileHead').style.cssText = /^#[0-9a-f]{6}$/i.test(u.color) ? `background:${u.color};color:#fff;text-shadow:1px 1px 2px #000` : '';
-    $('profile').replaceChildren(avatar(u), el('p', { textContent: u.username ? '@' + u.username : '' }),
+    $('profile').replaceChildren(avatar(u), el('p'),
       el('b', { textContent: 'About me:' }), el('div', { className: 'pre', textContent: u.about || 'Nothing here yet.' }));
   }
 }
@@ -353,7 +350,7 @@ function drawPanel(){
   }));
   $('members').replaceChildren(...Object.entries(users).map(([id, u]) => {
     const role = isOwner(id) ? ' (owner)' : admins[id] ? ' (panel)' : bans[id] ? ' (banned)' : '';
-    const row = el('div', { className: 'member' }, el('a', { textContent: u.name, href: '#u/' + id }), badge(id), u.username ? ' @' + u.username : '', role, el('br'));
+    const row = el('div', { className: 'member' }, el('a', { textContent: u.name, href: '#u/' + id }), badge(id), role, el('br'));
     if (isOwner(id) && !isOwner(me)) return row;
     const pick = el('select', { ariaLabel: 'Rank for ' + u.name }, new Option('No rank', ''), ...Object.entries(ranks).map(([rid, r]) => new Option(r.name, rid)));
     pick.value = ranks[badges[id]?.rank] ? badges[id].rank : '';
@@ -405,7 +402,7 @@ onSubmit('claimForm', async d => api.claim(cleanName(d.username)));
 onSubmit('authForm', async (d, e) => {
   if (e.submitter?.value === 'up') {
     const username = cleanName(d.username);
-    await api.signUp(d.email, d.pass, d.name || username, username);
+    await api.signUp(d.email, d.pass, username);
   } else await api.signIn(d.email, d.pass);
   $('authForm').reset();
 });
@@ -422,10 +419,9 @@ onSubmit('postForm', async d => {
   } finally { $('postBtn').textContent = 'Post track'; }
 });
 onSubmit('editForm', async d => {
-  if (!d.name) throw new Error('Display name can’t be blank.');
   if (!/^#[0-9a-f]{6}$/i.test(d.color)) throw new Error('Hex code should look like #ff9933.');
   d.pic = d.picFile?.size ? await upload(d.picFile, 'image') : (users[me]?.pic || '');
-  await api.saveProfile({ name: d.name, about: d.about, pic: d.pic, color: d.color, mood: '' }); // mood stays blank so your database rules still pass
+  await api.saveProfile({ about: d.about, pic: d.pic, color: d.color, mood: '' }); // mood stays blank so your database rules still pass
   $('picFile').value = ''; $('picName').textContent = 'Saved!';
 });
 
@@ -438,7 +434,7 @@ async function firebaseApi(){
   const fail = e => say('Could not load: ' + e.message);
   const col = n => F.collection(db, n), ref = (n, id) => F.doc(db, n, id);
   const watch = (n, set) => F.onSnapshot(col(n), s => { set(Object.fromEntries(s.docs.map(d => [d.id, d.data()]))); render(); }, fail);
-  watch('users', v => { users = v; ready = true; });
+  watch('users', v => { for (const u of Object.values(v)) u.name = u.username ? '@' + u.username : 'new user'; users = v; ready = true; });
   watch('admins', v => admins = v);
   watch('bans', v => bans = v);
   watch('ranks', v => ranks = v);
@@ -455,21 +451,25 @@ async function firebaseApi(){
   U.onAuthStateChanged(auth, u => onUser(u ? u.uid : null));
   const profile = d => {
     const username = users[auth.currentUser.uid]?.username;
-    return F.setDoc(ref('users', auth.currentUser.uid), username ? { ...d, username } : d);
+    return F.setDoc(ref('users', auth.currentUser.uid), username ? { ...d, name: username, username } : { ...d, name: 'new user' });
   };
   // username and profile are saved together, so each name belongs to exactly one account
-  const claim = (username, name) => {
+  const claim = async username => {
     const uid = auth.currentUser.uid, old = users[uid] || {};
+    const held = await F.getDoc(ref('usernames', username));
+    if (held.exists() && held.data().uid !== uid) throw new Error('@' + username + ' belongs to another account.');
     const batch = F.writeBatch(db);
-    batch.set(ref('usernames', username), { uid });
-    batch.set(ref('users', uid), { name: name || old.name || username, mood: '', about: old.about || '', pic: old.pic || '', color: old.color || '#ff9933', username });
-    return batch.commit().catch(() => { throw new Error('That username is taken or reserved. Pick another.'); });
+    if (!held.exists()) batch.set(ref('usernames', username), { uid });
+    batch.set(ref('users', uid), { name: username, mood: '', about: old.about || '', pic: old.pic || '', color: old.color || '#ff9933', username });
+    return batch.commit().catch(e => {
+      throw new Error(username === 'nvet' ? 'The database refused @nvet. Check that admins/your-UID has owner = true (boolean) and the new rules are published.' : 'Could not claim that username: ' + e.message);
+    });
   };
   return {
-    signUp: async (email, pass, name, username) => {
+    signUp: async (email, pass, username) => {
       if ((await F.getDoc(ref('usernames', username))).exists()) throw new Error('That username is taken.');
       await U.createUserWithEmailAndPassword(auth, email, pass);
-      await claim(username, name);
+      await claim(username);
     },
     claim,
     signIn: (email, pass) => U.signInWithEmailAndPassword(auth, email, pass),
